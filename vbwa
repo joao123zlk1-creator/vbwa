@@ -1,0 +1,469 @@
+-- Script específico para Steal a Brainrot
+-- Teleporta para cima do Brainrot inimigo ao apertar F
+-- Coloque no executor e execute
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+
+-- ========== VARIÁVEIS ==========
+local ativo = true
+local ultimoTeleporte = 0
+local delayTeleporte = 1 -- Delay de 1 segundo entre teleportes
+
+-- ========== FUNÇÃO PARA ENCONTRAR BRAINROT INIMIGO ==========
+local function encontrarBrainrotInimigo()
+    local brainrotEncontrado = nil
+    local menorDistancia = math.huge
+    
+    -- Percorrer todos os jogadores
+    for _, player in pairs(Players:GetPlayers()) do
+        -- Ignorar o próprio jogador
+        if player ~= lp then
+        
+            -- Verificar se o jogador tem um Brainrot (personagem)
+            local character = player.Character
+            if character and character.Parent then
+            
+                -- Procurar pelo Brainrot (geralmente é o HumanoidRootPart ou um modelo específico)
+                local rootPart = character:FindFirstChild("HumanoidRootPart")
+                if rootPart then
+                    local posicao = rootPart.Position
+                    local distancia = (posicao - (lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") and lp.Character.HumanoidRootPart.Position or Vector3.new(0, 0, 0))).Magnitude
+                    
+                    -- Pode adicionar filtro de distância se quiser
+                    if distancia < menorDistancia then
+                        menorDistancia = distancia
+                        brainrotEncontrado = {
+                            player = player,
+                            character = character,
+                            rootPart = rootPart,
+                            position = posicao
+                        }
+                    end
+                end
+            end
+        end
+    end
+    
+    return brainrotEncontrado
+end
+
+-- ========== FUNÇÃO PARA ENCONTRAR BRAINROT PELA BASE INIMIGA ==========
+local function encontrarBrainrotNaBase()
+    -- Tenta encontrar pelo nome do time/equipe
+    local inimigos = {}
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= lp then
+            
+            -- Verificar team
+            local team = player.Team
+            local myTeam = lp.Team
+            
+            -- Se tiver times diferentes, é inimigo
+            if team and myTeam and team ~= myTeam then
+                local character = player.Character
+                if character and character.Parent then
+                    local rootPart = character:FindFirstChild("HumanoidRootPart")
+                    if rootPart then
+                        table.insert(inimigos, {
+                            player = player,
+                            rootPart = rootPart,
+                            position = rootPart.Position
+                        })
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Retorna o primeiro inimigo encontrado
+    if #inimigos > 0 then
+        return inimigos[1]
+    end
+    
+    return nil
+end
+
+-- ========== FUNÇÃO PARA TELEPORTAR PARA CIMA DO BRAINROT ==========
+local function teleportParaBrainrot()
+    local character = lp.Character
+    if not character then
+        updateStatus("❌ Personagem não encontrado!", "error")
+        return false
+    end
+    
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not rootPart then
+        updateStatus("❌ RootPart não encontrado!", "error")
+        return false
+    end
+    
+    -- Encontrar Brainrot inimigo
+    updateStatus("🔍 Procurando Brainrot inimigo...", "info")
+    
+    local brainrot = encontrarBrainrotInimigo()
+    
+    if not brainrot then
+        -- Tenta encontrar pela base
+        brainrot = encontrarBrainrotNaBase()
+    end
+    
+    if not brainrot then
+        updateStatus("❌ Nenhum Brainrot inimigo encontrado!", "error")
+        print("❌ Nenhum jogador inimigo encontrado!")
+        return false
+    end
+    
+    local nomeInimigo = brainrot.player.DisplayName or brainrot.player.Name
+    local posInimigo = brainrot.position
+    
+    -- Posição para teleportar (em cima do inimigo)
+    local posTeleporte = CFrame.new(posInimigo + Vector3.new(0, 5, 0))
+    
+    updateStatus("✨ Teleportando para " .. nomeInimigo .. "...", "info")
+    print("✅ Teleportando para " .. nomeInimigo .. " na posição:", posInimigo)
+    
+    -- Teleportar
+    rootPart.CFrame = posTeleporte
+    
+    updateStatus("✅ Teleportado para " .. nomeInimigo .. "!", "success")
+    
+    return true
+end
+
+-- ========== FUNÇÃO PARA TELEPORTE COM RESPAWN (SE O NORMAL FALHAR) ==========
+local function teleportComRespawn()
+    local character = lp.Character
+    if not character then return false end
+    
+    -- Encontrar Brainrot
+    local brainrot = encontrarBrainrotInimigo()
+    if not brainrot then
+        brainrot = encontrarBrainrotNaBase()
+    end
+    
+    if not brainrot then
+        updateStatus("❌ Nenhum inimigo encontrado!", "error")
+        return false
+    end
+    
+    local posInimigo = brainrot.position
+    local nomeInimigo = brainrot.player.DisplayName or brainrot.player.Name
+    
+    updateStatus("✨ Teleportando (modo seguro) para " .. nomeInimigo .. "...", "info")
+    
+    -- Método: Matar e renascer no inimigo
+    local humanoid = character:FindFirstChild("Humanoid")
+    if humanoid then
+        humanoid.Health = 0
+    end
+    
+    task.wait(0.15)
+    
+    local newChar = lp.Character
+    if newChar then
+        local newRoot = newChar:FindFirstChild("HumanoidRootPart")
+        if newRoot then
+            newRoot.CFrame = CFrame.new(posInimigo + Vector3.new(0, 5, 0))
+            updateStatus("✅ Teleportado para " .. nomeInimigo .. "!", "success")
+            return true
+        end
+    end
+    
+    return false
+end
+
+-- ========== FUNÇÃO PRINCIPAL ==========
+local function executarTeleporte()
+    local tempoAtual = tick()
+    if tempoAtual - ultimoTeleporte < delayTeleporte then
+        updateStatus("⏰ Aguarde " .. math.floor(delayTeleporte - (tempoAtual - ultimoTeleporte)) .. "s", "info")
+        return false
+    end
+    
+    ultimoTeleporte = tempoAtual
+    
+    -- Tentar teleporte normal primeiro
+    local success = teleportParaBrainrot()
+    
+    -- Se falhou, tentar com respawn
+    if not success then
+        task.wait(0.2)
+        success = teleportComRespawn()
+    end
+    
+    return success
+end
+
+-- ========== INTERFACE ==========
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BrainrotTP"
+screenGui.Parent = game:GetService("CoreGui")
+screenGui.ResetOnSpawn = false
+
+-- Frame principal
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 320, 0, 200)
+mainFrame.Position = UDim2.new(0.5, -160, 0.5, -100)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 35)
+mainFrame.BackgroundTransparency = 0.05
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = mainFrame
+
+-- Sombra
+local shadow = Instance.new("Frame")
+shadow.Size = UDim2.new(1, 10, 1, 10)
+shadow.Position = UDim2.new(0, -5, 0, -5)
+shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+shadow.BackgroundTransparency = 0.5
+shadow.BorderSizePixel = 0
+shadow.Parent = mainFrame
+
+local shadowCorner = Instance.new("UICorner")
+shadowCorner.CornerRadius = UDim.new(0, 12)
+shadowCorner.Parent = shadow
+
+-- Barra de título
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 45)
+titleBar.Position = UDim2.new(0, 0, 0, 0)
+titleBar.BackgroundColor3 = Color3.fromRGB(35, 35, 55)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 12)
+titleCorner.Parent = titleBar
+
+-- Título
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -100, 1, 0)
+title.Position = UDim2.new(0, 15, 0, 0)
+title.Text = "🎯 STEAL A BRAINROT TP"
+title.TextColor3 = Color3.fromRGB(255, 100, 100)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 15
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = titleBar
+
+-- Botão fechar
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -40, 0, 8)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+closeBtn.BorderSizePixel = 0
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 16
+closeBtn.Parent = titleBar
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 8)
+closeCorner.Parent = closeBtn
+
+closeBtn.MouseButton1Click:Connect(function()
+    screenGui:Destroy()
+end)
+
+-- Botão minimizar
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 30, 0, 30)
+minBtn.Position = UDim2.new(1, -80, 0, 8)
+minBtn.Text = "−"
+minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 90)
+minBtn.BorderSizePixel = 0
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 20
+minBtn.Parent = titleBar
+
+local minCorner = Instance.new("UICorner")
+minCorner.CornerRadius = UDim.new(0, 8)
+minCorner.Parent = minBtn
+
+-- Área de conteúdo
+local contentFrame = Instance.new("Frame")
+contentFrame.Size = UDim2.new(1, -20, 1, -60)
+contentFrame.Position = UDim2.new(0, 10, 0, 55)
+contentFrame.BackgroundTransparency = 1
+contentFrame.Parent = mainFrame
+
+-- Ícone
+local icon = Instance.new("TextLabel")
+icon.Size = UDim2.new(0, 60, 0, 60)
+icon.Position = UDim2.new(0.5, -30, 0, 5)
+icon.Text = "🎯"
+icon.TextColor3 = Color3.fromRGB(255, 255, 255)
+icon.BackgroundTransparency = 1
+icon.Font = Enum.Font.GothamBold
+icon.TextSize = 50
+icon.Parent = contentFrame
+
+-- Texto de status
+local statusText = Instance.new("TextLabel")
+statusText.Size = UDim2.new(1, -80, 0, 55)
+statusText.Position = UDim2.new(0, 40, 0, 10)
+statusText.Text = "APERTE [F] PARA\nTELEPORTAR PARA INIMIGO"
+statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+statusText.BackgroundTransparency = 1
+statusText.Font = Enum.Font.GothamBold
+statusText.TextSize = 13
+statusText.TextScaled = true
+statusText.TextWrapped = true
+statusText.Parent = contentFrame
+
+-- Botão ação
+local actionBtn = Instance.new("TextButton")
+actionBtn.Size = UDim2.new(0, 180, 0, 40)
+actionBtn.Position = UDim2.new(0.5, -90, 1, -50)
+actionBtn.Text = "🎯 TELEPORTAR PARA INIMIGO"
+actionBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+actionBtn.BorderSizePixel = 0
+actionBtn.Font = Enum.Font.GothamBold
+actionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+actionBtn.TextSize = 12
+actionBtn.Parent = contentFrame
+
+local actionCorner = Instance.new("UICorner")
+actionCorner.CornerRadius = UDim.new(0, 8)
+actionCorner.Parent = actionBtn
+
+-- ========== FUNÇÃO PARA ATUALIZAR INTERFACE ==========
+local function updateStatus(msg, type)
+    if type == "success" then
+        statusText.Text = msg
+        statusText.TextColor3 = Color3.fromRGB(100, 255, 100)
+        icon.Text = "✅"
+        actionBtn.BackgroundColor3 = Color3.fromRGB(100, 200, 100)
+        task.wait(1.5)
+        statusText.Text = "APERTE [F] PARA\nTELEPORTAR PARA INIMIGO"
+        statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+        icon.Text = "🎯"
+        actionBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+        
+    elseif type == "error" then
+        statusText.Text = msg
+        statusText.TextColor3 = Color3.fromRGB(255, 100, 100)
+        icon.Text = "❌"
+        task.wait(1.5)
+        statusText.Text = "APERTE [F] PARA\nTELEPORTAR PARA INIMIGO"
+        statusText.TextColor3 = Color3.fromRGB(255, 255, 255)
+        icon.Text = "🎯"
+        
+    elseif type == "info" then
+        statusText.Text = msg
+        statusText.TextColor3 = Color3.fromRGB(255, 200, 100)
+        icon.Text = "🔍"
+    end
+end
+
+-- ========== EVENTOS DOS BOTÕES ==========
+actionBtn.MouseButton1Click:Connect(function()
+    executarTeleporte()
+end)
+
+-- Minimizar
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    if minimized then
+        mainFrame:TweenSize(UDim2.new(0, 320, 0, 60), "Out", "Quad", 0.3, true)
+        contentFrame.Visible = false
+        minBtn.Text = "+"
+    else
+        mainFrame:TweenSize(UDim2.new(0, 320, 0, 200), "Out", "Quad", 0.3, true)
+        contentFrame.Visible = true
+        minBtn.Text = "−"
+    end
+end)
+
+-- ========== TECLA F ==========
+UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.F then
+        if ativo then
+            executarTeleporte()
+        end
+    end
+end)
+
+-- ========== BOTÃO FLUTUANTE ==========
+local floatingBtn = Instance.new("TextButton")
+floatingBtn.Size = UDim2.new(0, 55, 0, 55)
+floatingBtn.Position = UDim2.new(1, -70, 1, -80)
+floatingBtn.Text = "🎯"
+floatingBtn.TextSize = 28
+floatingBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+floatingBtn.BorderSizePixel = 0
+floatingBtn.Font = Enum.Font.GothamBold
+floatingBtn.Parent = screenGui
+
+local floatCorner = Instance.new("UICorner")
+floatCorner.CornerRadius = UDim.new(1, 0)
+floatCorner.Parent = floatingBtn
+
+local panelVisible = true
+floatingBtn.MouseButton1Click:Connect(function()
+    panelVisible = not panelVisible
+    mainFrame.Visible = panelVisible
+    floatingBtn.BackgroundColor3 = panelVisible and Color3.fromRGB(200, 50, 50) or Color3.fromRGB(50, 150, 100)
+end)
+
+-- ========== LOOP PARA ATUALIZAR TEXTO DO BOTÃO FLUTUANTE ==========
+spawn(function()
+    while true do
+        local inimigo = encontrarBrainrotInimigo()
+        if inimigo then
+            floatingBtn.Text = "🎯"
+            floatingBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+        else
+            floatingBtn.Text = "❌"
+            floatingBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+        end
+        task.wait(2)
+    end
+end)
+
+-- ========== NOTIFICAÇÃO ==========
+local notification = Instance.new("Frame")
+notification.Size = UDim2.new(0, 340, 0, 50)
+notification.Position = UDim2.new(0.5, -170, 0.2, 0)
+notification.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+notification.BackgroundTransparency = 0.6
+notification.BorderSizePixel = 0
+notification.Parent = screenGui
+
+local notifCorner = Instance.new("UICorner")
+notifCorner.CornerRadius = UDim.new(0, 10)
+notifCorner.Parent = notification
+
+local notifText = Instance.new("TextLabel")
+notifText.Size = UDim2.new(1, 0, 1, 0)
+notifText.Text = "🎯 STEAL A BRAINROT TP CARREGADO!\nAperte [F] para teleportar para o inimigo"
+notifText.TextColor3 = Color3.fromRGB(255, 100, 100)
+notifText.BackgroundTransparency = 1
+notifText.Font = Enum.Font.GothamBold
+notifText.TextSize = 12
+notifText.TextScaled = true
+notifText.Parent = notification
+
+task.wait(3)
+notification:TweenSize(UDim2.new(0, 0, 0, 0), "Out", "Quad", 0.5, true)
+task.wait(0.5)
+notification:Destroy()
+
+print("========================================")
+print("🎯 STEAL A BRAINROT TP CARREGADO!")
+print("📍 Aperte [F] para teleportar")
+print("📍 Teleporta para cima do Brainrot inimigo")
+print("========================================")
